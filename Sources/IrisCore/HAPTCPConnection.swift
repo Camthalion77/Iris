@@ -55,7 +55,10 @@ public enum HAPTCPConnection {
                                         _ = try await registry.setup(data, controller: controller, peer: peer, localAddress: local)
                                     case .select(let selection):
                                         try await registry.select(selection, controller: controller)
-                                    case .active: return -70404
+                                    case .active(let active):
+                                        // This runtime represents an enabled camera. Accept idempotent activation.
+                                        guard active else { return -70404 }
+                                        print("Iris HAP: camera activation accepted")
                                     }
                                     print("Iris HAP: write accepted iid=\(item.iid)")
                                     return 0
