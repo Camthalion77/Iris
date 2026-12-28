@@ -22,6 +22,5 @@ if CommandLine.arguments.dropFirst().first == "scan" {
         exit(1)
     }
 } else {
-    print("Χρήση: Iris scan")
-    print("Η γέφυρα HomeKit βρίσκεται υπό ανάπτυξη.")
+    do { try Web.run() } catch { print("Αποτυχία εκκίνησης: \(error)"); exit(1) }
 }
