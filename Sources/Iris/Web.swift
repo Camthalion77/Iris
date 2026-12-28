@@ -117,7 +117,7 @@ enum Web {
         }
         if request.hasPrefix("POST /enable-homekit HTTP/"), let fields, fields["csrf"] == csrf,
            let raw = fields["id"], let id = UUID(uuidString: raw),
-           let ip = localIPv4(client), let port = fields["port"].flatMap(UInt16.init) {
+           let ip = localIPv4(client) {
             let box = InspectionResult()
             let done = DispatchSemaphore(value: 0)
             Task.detached {
@@ -126,7 +126,7 @@ enum Web {
                     guard let camera = try await registry.list().first(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
                     let login = try await registry.login(id: id)
                     let detected = try await HAPCameraDetection.detect(camera: camera, credentials: login)
-                    let identity = try await hap.enable(camera: camera, credentials: login, ipv4: ip, port: port, modes: [detected.mode], profile: detected.profile, level: detected.level, audio: Data())
+                    let identity = try await hap.enable(camera: camera, credentials: login, ipv4: ip, modes: [detected.mode], profile: detected.profile, level: detected.level, audio: Data())
                     box.set("<h2>Δοκιμαστική εκκίνηση HomeKit</h2><p>Κωδικός σύζευξης: <strong>" + escape(identity.setupCode) + "</strong></p><p>Η εκκίνηση ζητήθηκε. Δεν έχει επιβεβαιωθεί η σύνδεση.</p>")
                 } catch { box.set("<p>Αποτυχία ενεργοποίησης HomeKit.</p>") }
             }
@@ -255,7 +255,7 @@ enum Web {
             do {
                 let cameras = try await registry.list()
                 saved.set(cameras.isEmpty ? "<p>Δεν υπάρχουν αποθηκευμένες κάμερες.</p>" : cameras.map { camera in
-                    let homekitForm = "<form method=\"post\" action=\"/enable-homekit\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><h3>Πειραματική σύνδεση HomeKit</h3><p><label>Θύρα <input name=\"port\" type=\"number\" min=\"1024\" max=\"65535\" value=\"51826\" required></label></p><p>Αυτόματη αναγνώριση παραμέτρων εικόνας μέσω ONVIF και RTSP. Πειραματική λειτουργία χωρίς ήχο.</p><button>Ενεργοποίηση HomeKit</button></form>"
+                    let homekitForm = "<form method=\"post\" action=\"/enable-homekit\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><h3>Πειραματική σύνδεση HomeKit</h3><p>Αυτόματη αναγνώριση παραμέτρων εικόνας μέσω ONVIF και RTSP. Πειραματική λειτουργία χωρίς ήχο.</p><button>Ενεργοποίηση HomeKit</button></form>"
                     return "<article><strong>" + escape(camera.name) + "</strong><p>" + escape(camera.streamEndpoint.host ?? "") + "</p>" + homekitForm + "<form method=\"post\" action=\"/test-rtsp\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><button>Έλεγχος σύνδεσης RTSP</button></form><form method=\"post\" action=\"/test-video\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><button>Δοκιμή ζωντανής μετάδοσης</button></form><form method=\"post\" action=\"/remove\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><label><input type=\"checkbox\" required> Επιβεβαίωση διαγραφής</label> <button>Διαγραφή</button></form></article>"
                 }.joined())
             } catch { saved.set("<p>Αδυναμία ανάγνωσης αποθηκευμένων καμερών.</p>") }
