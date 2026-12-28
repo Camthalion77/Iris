@@ -102,6 +102,20 @@ enum Web {
                 result = "<h2>Απαντήσεις: \(cameras.count)</h2>" + cameras.flatMap { $0.addresses }.map { "<article><p>" + escape($0.absoluteString) + "</p>" + CameraForm.render(endpoint: $0) + "</article>" }.joined()
             } catch { result = "<p>Η αναζήτηση απέτυχε.</p>" }
         }
+        if request.hasPrefix("POST /remove HTTP/"), let fields, fields["csrf"] == csrf,
+           let raw = fields["id"], let id = UUID(uuidString: raw) {
+            let box = InspectionResult()
+            let done = DispatchSemaphore(value: 0)
+            Task.detached {
+                do {
+                    try await registry.remove(id: id)
+                    box.set("<p>Η κάμερα διαγράφηκε.</p>")
+                } catch { box.set("<p>Η διαγραφή απέτυχε.</p>") }
+                done.signal()
+            }
+            done.wait()
+            result = box.get()
+        }
         if request.hasPrefix("POST /add HTTP/"), let fields, fields["csrf"] == csrf,
            let raw = fields["endpoint"], let endpoint = URL(string: raw), discovered.contains(endpoint),
            let token = fields["profile"], let username = fields["username"], let secret = fields["password"],
@@ -165,7 +179,7 @@ enum Web {
             do {
                 let cameras = try await registry.list()
                 saved.set(cameras.isEmpty ? "<p>Δεν υπάρχουν αποθηκευμένες κάμερες.</p>" : cameras.map { camera in
-                    "<article><strong>" + escape(camera.name) + "</strong><p>" + escape(camera.streamEndpoint.host ?? "") + "</p></article>"
+                    "<article><strong>" + escape(camera.name) + "</strong><p>" + escape(camera.streamEndpoint.host ?? "") + "</p><form method=\"post\" action=\"/remove\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><label><input type=\"checkbox\" required> Επιβεβαίωση διαγραφής</label> <button>Διαγραφή</button></form></article>"
                 }.joined())
             } catch { saved.set("<p>Αδυναμία ανάγνωσης αποθηκευμένων καμερών.</p>") }
             ready.signal()
