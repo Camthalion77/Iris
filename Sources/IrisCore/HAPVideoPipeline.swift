@@ -30,9 +30,9 @@ public enum HAPVideoPipeline {
         var report = RTCPSenderReport(ssrc: ssrc)
         var lastReport = ProcessInfo.processInfo.systemUptime
         try stream.start()
-        defer { stream.stop() }
+        defer { try? stream.stop() }
         while !shouldStop() {
-            let unit = try stream.nextAccessUnit()
+            guard let unit = try stream.nextAccessUnit() else { continue }
             guard started || unit.isKeyframe else { continue }
             let nals = annexBUnits(unit.annexB)
             guard !nals.isEmpty else { continue }
