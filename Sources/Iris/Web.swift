@@ -38,17 +38,18 @@ enum Web {
         var discovered = Set<URL>()
         let csrf = UUID().uuidString
         let registry = CameraRegistry(directory: URL(fileURLWithPath: ProcessInfo.processInfo.environment["IRIS_DATA_DIR"] ?? "/data"))
-                while true {
+        let hap = HAPRuntimeRegistry(directory: URL(fileURLWithPath: ProcessInfo.processInfo.environment["IRIS_DATA_DIR"] ?? "/data").appendingPathComponent("homekit"))
+        while true {
             let client = accept(fd, nil, nil)
             guard client >= 0 else { continue }
-            serve(client, password: password, discovered: &discovered, registry: registry, csrf: csrf)
+            serve(client, password: password, discovered: &discovered, registry: registry, hap: hap, csrf: csrf)
             _ = close(client)
         }
     }
     static func escape(_ value: String) -> String {
         value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
     }
-    static func serve(_ client: Int32, password: String, discovered: inout Set<URL>, registry: CameraRegistry, csrf: String) {
+    static func serve(_ client: Int32, password: String, discovered: inout Set<URL>, registry: CameraRegistry, hap: HAPRuntimeRegistry, csrf: String) {
         var timeout = timeval(tv_sec: 2, tv_usec: 0)
         _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         var bytes = [UInt8](repeating: 0, count: 8192)
@@ -102,6 +103,25 @@ enum Web {
                 result = "<h2>Απαντήσεις: \(cameras.count)</h2>" + cameras.flatMap { $0.addresses }.map { "<article><p>" + escape($0.absoluteString) + "</p>" + CameraForm.render(endpoint: $0) + "</article>" }.joined()
             } catch { result = "<p>Η αναζήτηση απέτυχε.</p>" }
         }
+        if request.hasPrefix("POST /enable-homekit HTTP/"), let fields, fields["csrf"] == csrf,
+           let raw = fields["id"], let id = UUID(uuidString: raw),
+           let ip = fields["ip"], let port = fields["port"].flatMap(UInt16.init),
+           let width = fields["width"].flatMap(UInt16.init), let height = fields["height"].flatMap(UInt16.init),
+           let fps = fields["fps"].flatMap(UInt8.init), let profile = fields["profile"].flatMap(UInt8.init),
+           let level = fields["level"].flatMap(UInt8.init) {
+            let box = InspectionResult()
+            let done = DispatchSemaphore(value: 0)
+            Task.detached {
+                defer { done.signal() }
+                do {
+                    guard let camera = try await registry.list().first(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
+                    let login = try await registry.login(id: id)
+                    let identity = try await hap.enable(camera: camera, credentials: login, ipv4: ip, port: port, modes: [.init(width: width, height: height, fps: fps)], profile: profile, level: level, audio: Data())
+                    box.set("<h2>Δοκιμαστική εκκίνηση HomeKit</h2><p>Κωδικός σύζευξης: <strong>" + escape(identity.setupCode) + "</strong></p><p>Η εκκίνηση ζητήθηκε. Δεν έχει επιβεβαιωθεί η σύνδεση.</p>")
+                } catch { box.set("<p>Αποτυχία ενεργοποίησης HomeKit.</p>") }
+            }
+            result = done.wait(timeout: .now() + 10) == .success ? box.get() : "<p>Υπέρβαση χρόνου.</p>"
+        }
         if request.hasPrefix("POST /test-rtsp HTTP/"), let fields, fields["csrf"] == csrf,
            let raw = fields["id"], let id = UUID(uuidString: raw) {
             let box = InspectionResult()
@@ -153,6 +173,7 @@ enum Web {
             let done = DispatchSemaphore(value: 0)
             Task.detached {
                 do {
+                    guard await hap.status(id: id) == nil else { throw CocoaError(.fileWriteUnknown) }
                     try await registry.remove(id: id)
                     box.set("<p>Η κάμερα διαγράφηκε.</p>")
                 } catch { box.set("<p>Η διαγραφή απέτυχε.</p>") }
@@ -231,7 +252,7 @@ enum Web {
         }
         let cameraList = ready.wait(timeout: .now() + 3) == .success ? saved.get() : "<p>Υπέρβαση χρόνου ανάγνωσης.</p>"
         let html = """
-        <!doctype html><html lang="el"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Iris</title><style>body{font:17px system-ui;background:#142533;color:#eef6fa;max-width:760px;margin:60px auto;padding:24px}button{background:#35b8ad;color:#10242e;border:0;border-radius:10px;padding:14px;font:inherit;cursor:pointer}input{font:inherit;max-width:100%;padding:8px;border-radius:6px;border:1px solid #718491}article{border-top:1px solid #718491;margin-top:20px;padding-top:12px}section{background:#203747;padding:24px;border-radius:16px;overflow-wrap:anywhere}</style><h1>◉ Iris</h1><p>Κάθε συμβατή κάμερα στο HomeKit.</p><section><h2>Οι κάμερές μου</h2>\(cameraList)</section><section><h2>Αναζήτηση καμερών</h2><form method="post" action="/scan"><button>Αναζήτηση ONVIF</button></form>\(result)</section><p>Δοκιμαστική έκδοση — χωρίς σύνδεση HomeKit. Μόνο για έμπιστο τοπικό δίκτυο.</p></html>
+        <!doctype html><html lang="el"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Iris</title><style>body{font:17px system-ui;background:#142533;color:#eef6fa;max-width:760px;margin:60px auto;padding:24px}button{background:#35b8ad;color:#10242e;border:0;border-radius:10px;padding:14px;font:inherit;cursor:pointer}input{font:inherit;max-width:100%;padding:8px;border-radius:6px;border:1px solid #718491}article{border-top:1px solid #718491;margin-top:20px;padding-top:12px}section{background:#203747;padding:24px;border-radius:16px;overflow-wrap:anywhere}</style><h1>◉ Iris</h1><p>Κάθε συμβατή κάμερα στο HomeKit.</p><section><h2>Οι κάμερές μου</h2>\(cameraList)</section><section><h2>Αναζήτηση καμερών</h2><form method="post" action="/scan"><button>Αναζήτηση ONVIF</button></form>\(result)</section><p>Δοκιμαστική έκδοση — πειραματική υποστήριξη HomeKit. Μόνο για έμπιστο τοπικό δίκτυο.</p></html>
         """
         let body = Data(html.utf8)
         let response = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.count)\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'\r\n\r\n".utf8) + body
