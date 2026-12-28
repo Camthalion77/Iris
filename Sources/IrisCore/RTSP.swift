@@ -23,9 +23,12 @@ public struct RTSPRequest: Sendable {
         self.endpoint = endpoint
         self.sequence = sequence
     }
-    public func encoded() -> Data {
+    public func encoded(authorization: String? = nil) -> Data {
         var request = "\(method.rawValue) \(endpoint.absoluteString) RTSP/1.0\r\nCSeq: \(sequence)\r\nUser-Agent: Iris\r\n"
         if method == .describe { request += "Accept: application/sdp\r\n" }
+        if let authorization, !authorization.contains("\r"), !authorization.contains("\n") {
+            request += "Authorization: \(authorization)\r\n"
+        }
         return Data((request + "\r\n").utf8)
     }
 }
