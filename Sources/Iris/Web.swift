@@ -35,23 +35,44 @@ enum Web {
         }
         guard status == 0, listen(fd, 16) == 0 else { throw POSIXError(.EIO) }
         print("Iris: \(bindHost):8787")
+        var discovered = Set<URL>()
         while true {
             let client = accept(fd, nil, nil)
             guard client >= 0 else { continue }
-            serve(client, password: password)
+            serve(client, password: password, discovered: &discovered)
             _ = close(client)
         }
     }
     static func escape(_ value: String) -> String {
         value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
     }
-    static func serve(_ client: Int32, password: String) {
+    static func serve(_ client: Int32, password: String, discovered: inout Set<URL>) {
         var timeout = timeval(tv_sec: 2, tv_usec: 0)
         _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         var bytes = [UInt8](repeating: 0, count: 8192)
         let count = bytes.withUnsafeMutableBytes { recv(client, $0.baseAddress, $0.count, 0) }
         guard count > 0 else { return }
-        let request = String(decoding: bytes.prefix(count), as: UTF8.self)
+        var received = Data(bytes.prefix(count))
+        let separator = Data([13,10,13,10])
+        while received.range(of: separator) == nil && received.count < 16384 {
+            let n = bytes.withUnsafeMutableBytes { recv(client, $0.baseAddress, $0.count, 0) }
+            guard n > 0 else { return }
+            received.append(contentsOf: bytes.prefix(n))
+        }
+        guard let boundary = received.range(of: separator), boundary.lowerBound <= 16384 else { return }
+        let headerText = String(decoding: received.prefix(boundary.lowerBound), as: UTF8.self)
+        let lengths = headerText.components(separatedBy: "\r\n").filter { $0.lowercased().hasPrefix("content-length:") }
+        guard lengths.count <= 1 else { return }
+        let length = lengths.first.flatMap { Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) } ?? 0
+        guard length >= 0, length <= 8192 else { return }
+        let end = boundary.upperBound + length
+        while received.count < end {
+            let n = bytes.withUnsafeMutableBytes { recv(client, $0.baseAddress, $0.count, 0) }
+            guard n > 0 else { return }
+            received.append(contentsOf: bytes.prefix(n))
+        }
+        let request = String(decoding: received.prefix(end), as: UTF8.self)
+        let formBody = String(decoding: received[boundary.upperBound..<end], as: UTF8.self)
         let expected = Data(("iris:" + password).utf8).base64EncodedString()
         let headers = request.components(separatedBy: "\r\n\r\n").first ?? ""
         let authorized = headers.components(separatedBy: "\r\n").contains { line in
@@ -74,10 +95,30 @@ enum Web {
         if scan {
             do {
                 let cameras = try DiscoverySocket.scan(seconds: 5)
+                discovered = Set(cameras.flatMap { $0.addresses })
                 result = "<h2>Απαντήσεις: \(cameras.count)</h2>" + cameras.flatMap { $0.addresses }.map { "<article><p>" + escape($0.absoluteString) + "</p>" + CameraForm.render(endpoint: $0) + "</article>" }.joined()
             } catch { result = "<p>Η αναζήτηση απέτυχε.</p>" }
         }
-        if request.hasPrefix("POST /inspect HTTP/") { result = "<p>Ο έλεγχος σύνδεσης δεν είναι ακόμη διαθέσιμος.</p>" }
+        if request.hasPrefix("POST /inspect HTTP/") {
+            if let fields = CameraForm.decode(formBody),
+               let raw = fields["endpoint"], let endpoint = URL(string: raw), discovered.contains(endpoint),
+               let username = fields["username"], let secret = fields["password"],
+               !username.isEmpty, !secret.isEmpty {
+                let credentials = ONVIFCredentials(username: username, password: secret)
+                let task = Task.detached { () -> String in
+                    do {
+                        let info = try await CameraInspection.inspect(endpoint: endpoint, credentials: credentials)
+                        let model = [info.information["Manufacturer"], info.information["Model"]].compactMap { $0 }.joined(separator: " ")
+                        return "<h2>" + escape(model) + "</h2><p>Διαθέσιμα προφίλ: " + String(info.profiles.count) + "</p>" + info.profiles.map { "<p>" + escape($0) + "</p>" }.joined()
+                    } catch { return "<p>Αποτυχία επικοινωνίας ή πιστοποίησης ONVIF.</p>" }
+                }
+                let box = InspectionResult()
+                let semaphore = DispatchSemaphore(value: 0)
+                Task.detached { box.set(await task.value); semaphore.signal() }
+                if semaphore.wait(timeout: .now() + 45) == .success { result = box.get() }
+                else { task.cancel(); result = "<p>Υπέρβαση χρόνου σύνδεσης.</p>" }
+            } else { result = "<p>Μη έγκυρα στοιχεία ή μη εντοπισμένη κάμερα.</p>" }
+        }
         let html = """
         <!doctype html><html lang="el"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Iris</title><style>body{font:17px system-ui;background:#142533;color:#eef6fa;max-width:760px;margin:60px auto;padding:24px}button{background:#35b8ad;color:#10242e;border:0;border-radius:10px;padding:14px;font:inherit;cursor:pointer}input{font:inherit;max-width:100%;padding:8px;border-radius:6px;border:1px solid #718491}article{border-top:1px solid #718491;margin-top:20px;padding-top:12px}section{background:#203747;padding:24px;border-radius:16px;overflow-wrap:anywhere}</style><h1>◉ Iris</h1><p>Κάθε συμβατή κάμερα στο HomeKit.</p><section><h2>Αναζήτηση καμερών</h2><form method="post" action="/scan"><button>Αναζήτηση ONVIF</button></form>\(result)</section><p>Δοκιμαστική έκδοση — χωρίς σύνδεση HomeKit. Μόνο για έμπιστο τοπικό δίκτυο.</p></html>
         """
@@ -97,4 +138,11 @@ enum Web {
             }
         }
     }
+}
+
+private final class InspectionResult: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = ""
+    func set(_ text: String) { lock.lock(); defer { lock.unlock() }; value = text }
+    func get() -> String { lock.lock(); defer { lock.unlock() }; return value }
 }
