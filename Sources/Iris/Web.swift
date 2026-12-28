@@ -39,10 +39,24 @@ enum Web {
         let csrf = UUID().uuidString
         let registry = CameraRegistry(directory: URL(fileURLWithPath: ProcessInfo.processInfo.environment["IRIS_DATA_DIR"] ?? "/data"))
         let hap = HAPRuntimeRegistry(directory: URL(fileURLWithPath: ProcessInfo.processInfo.environment["IRIS_DATA_DIR"] ?? "/data").appendingPathComponent("homekit"))
+        let enabled = HAPEnabledStore(directory: URL(fileURLWithPath: ProcessInfo.processInfo.environment["IRIS_DATA_DIR"] ?? "/data").appendingPathComponent("homekit"))
+        Task.detached {
+            do {
+                let cameras = try await registry.list()
+                for entry in try await enabled.list() {
+                    guard let camera = cameras.first(where: { $0.id == entry.id }) else { continue }
+                    do {
+                        let login = try await registry.login(id: camera.id)
+                        let detected = try await HAPCameraDetection.detect(camera: camera, credentials: login)
+                        _ = try await hap.enable(camera: camera, credentials: login, ipv4: entry.ipv4, modes: [detected.mode], profile: detected.profile, level: detected.level, audio: Data())
+                    } catch { print("Iris: Αποτυχία επαναφοράς HomeKit για " + camera.id.uuidString) }
+                }
+            } catch { print("Iris: Αδυναμία ανάγνωσης ενεργοποιημένων καμερών.") }
+        }
         while true {
             let client = accept(fd, nil, nil)
             guard client >= 0 else { continue }
-            serve(client, password: password, discovered: &discovered, registry: registry, hap: hap, csrf: csrf)
+            serve(client, password: password, discovered: &discovered, registry: registry, hap: hap, enabled: enabled, csrf: csrf)
             _ = close(client)
         }
     }
@@ -61,7 +75,7 @@ enum Web {
     static func escape(_ value: String) -> String {
         value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
     }
-    static func serve(_ client: Int32, password: String, discovered: inout Set<URL>, registry: CameraRegistry, hap: HAPRuntimeRegistry, csrf: String) {
+    static func serve(_ client: Int32, password: String, discovered: inout Set<URL>, registry: CameraRegistry, hap: HAPRuntimeRegistry, enabled: HAPEnabledStore, csrf: String) {
         var timeout = timeval(tv_sec: 2, tv_usec: 0)
         _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         var bytes = [UInt8](repeating: 0, count: 8192)
@@ -127,6 +141,8 @@ enum Web {
                     let login = try await registry.login(id: id)
                     let detected = try await HAPCameraDetection.detect(camera: camera, credentials: login)
                     let identity = try await hap.enable(camera: camera, credentials: login, ipv4: ip, modes: [detected.mode], profile: detected.profile, level: detected.level, audio: Data())
+                    do { try await enabled.enable(.init(id: id, ipv4: ip)) }
+                    catch { await hap.stop(id: id); throw error }
                     box.set("<h2>Δοκιμαστική εκκίνηση HomeKit</h2><p>Κωδικός σύζευξης: <strong>" + escape(identity.setupCode) + "</strong></p><p>Η εκκίνηση ζητήθηκε. Δεν έχει επιβεβαιωθεί η σύνδεση.</p>")
                 } catch { box.set("<p>Αποτυχία ενεργοποίησης HomeKit.</p>") }
             }
