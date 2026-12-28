@@ -24,13 +24,17 @@ enum Web {
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = UInt16(8787).bigEndian
+        let bindHost = ProcessInfo.processInfo.environment["IRIS_BIND_ADDRESS"] ?? "127.0.0.1"
+        guard bindHost.withCString({ inet_pton(AF_INET, $0, &address.sin_addr) }) == 1 else {
+            throw POSIXError(.EINVAL)
+        }
         let status = withUnsafePointer(to: &address) { ptr in
             ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
         guard status == 0, listen(fd, 16) == 0 else { throw POSIXError(.EIO) }
-        print("Iris: θύρα 8787")
+        print("Iris: \(bindHost):8787")
         while true {
             let client = accept(fd, nil, nil)
             guard client >= 0 else { continue }
