@@ -5,6 +5,12 @@ public struct MediaClient: Sendable {
     public init(endpoint: URL, credentials: ONVIFCredentials? = nil) throws {
         client = try ONVIFClient(endpoint: endpoint, credentials: credentials)
     }
+    public func profileDetails() async throws -> [MediaProfile] {
+        let data = try await client.send(ONVIFMedia.profiles(), action: ONVIFMedia.namespace + "/GetProfiles")
+        let profiles = MediaProfile.parse(data)
+        guard !profiles.isEmpty else { throw ONVIFClientError.invalidResponse }
+        return profiles
+    }
     public func profiles() async throws -> [String] {
         let data = try await client.send(ONVIFMedia.profiles(), action: ONVIFMedia.namespace + "/GetProfiles")
         let tokens = ONVIFMedia.parseProfiles(data)
