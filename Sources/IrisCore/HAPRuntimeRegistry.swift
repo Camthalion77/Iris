@@ -26,6 +26,13 @@ public actor HAPRuntimeRegistry {
         runtimes[camera.id] = runtime
         return identity.identity
     }
+    public func pairingInfo(id: UUID) async throws -> (code: String, paired: Bool)? {
+        guard runtimes[id] != nil else { return nil }
+        let identity = try await identities.identity(for: id)
+        let store = HomeKitPairingStore(file: directory.appendingPathComponent(id.uuidString).appendingPathComponent("pairings.json"))
+        let paired = try await !store.list().isEmpty
+        return (identity.setupCode, paired)
+    }
     public func status(id: UUID) -> (ready: Bool, failed: Bool)? { runtimes[id]?.status() }
     public func stop(id: UUID) {
         runtimes[id]?.stop()
