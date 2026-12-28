@@ -33,6 +33,10 @@ public enum HAPTCPConnection {
                         if request.method == "GET", request.path == "/accessories", let accessory {
                             body = try accessory.json()
                             status = "200 OK"
+                        } else if request.method == "GET", request.path.hasPrefix("/characteristics?"), let accessory {
+                            let result = try HAPCharacteristics.read(path: request.path, accessory: accessory)
+                            body = result.body
+                            status = result.status
                         } else {
                             body = Data("{\"status\":-70409}".utf8)
                             status = "404 Not Found"
