@@ -1,0 +1,5 @@
+module CLibCrypto [system] {
+    header "shim.h"
+    link "crypto"
+    export *
+}
