@@ -58,10 +58,10 @@ public final class RTSPConnection {
         guard fd >= 0 else { throw RTSPConnectionError.connection }
     }
     deinit { if fd >= 0 { _ = close(fd) } }
-    public func exchange(_ request: RTSPRequest) throws -> RTSPResponse {
+    public func exchange(_ request: RTSPRequest, authorization: String? = nil) throws -> RTSPResponse {
         guard fd >= 0 else { throw RTSPConnectionError.closed }
         do {
-            try request.encoded().withUnsafeBytes { raw in
+            try request.encoded(authorization: authorization).withUnsafeBytes { raw in
                 guard let base = raw.baseAddress else { throw RTSPConnectionError.transport }
                 var offset = 0
                 while offset < raw.count {
