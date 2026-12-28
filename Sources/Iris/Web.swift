@@ -36,18 +36,19 @@ enum Web {
         guard status == 0, listen(fd, 16) == 0 else { throw POSIXError(.EIO) }
         print("Iris: \(bindHost):8787")
         var discovered = Set<URL>()
+        let csrf = UUID().uuidString
         let registry = CameraRegistry(directory: URL(fileURLWithPath: ProcessInfo.processInfo.environment["IRIS_DATA_DIR"] ?? "/data"))
                 while true {
             let client = accept(fd, nil, nil)
             guard client >= 0 else { continue }
-            serve(client, password: password, discovered: &discovered, registry: registry)
+            serve(client, password: password, discovered: &discovered, registry: registry, csrf: csrf)
             _ = close(client)
         }
     }
     static func escape(_ value: String) -> String {
         value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
     }
-    static func serve(_ client: Int32, password: String, discovered: inout Set<URL>, registry: CameraRegistry) {
+    static func serve(_ client: Int32, password: String, discovered: inout Set<URL>, registry: CameraRegistry, csrf: String) {
         var timeout = timeval(tv_sec: 2, tv_usec: 0)
         _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         var bytes = [UInt8](repeating: 0, count: 8192)
@@ -91,6 +92,7 @@ enum Web {
             }
             return
         }
+        let fields = CameraForm.decode(formBody)
         let scan = request.hasPrefix("POST /scan HTTP/")
         var result = ""
         if scan {
@@ -99,6 +101,30 @@ enum Web {
                 discovered = Set(cameras.flatMap { $0.addresses })
                 result = "<h2>Απαντήσεις: \(cameras.count)</h2>" + cameras.flatMap { $0.addresses }.map { "<article><p>" + escape($0.absoluteString) + "</p>" + CameraForm.render(endpoint: $0) + "</article>" }.joined()
             } catch { result = "<p>Η αναζήτηση απέτυχε.</p>" }
+        }
+        if request.hasPrefix("POST /add HTTP/"), let fields, fields["csrf"] == csrf,
+           let raw = fields["endpoint"], let endpoint = URL(string: raw), discovered.contains(endpoint),
+           let token = fields["profile"], let username = fields["username"], let secret = fields["password"],
+           !username.isEmpty, !secret.isEmpty {
+            let box = InspectionResult()
+            let done = DispatchSemaphore(value: 0)
+            Task.detached {
+                do {
+                    let info = try await CameraInspection.inspect(endpoint: endpoint, credentials: ONVIFCredentials(username: username, password: secret))
+                    guard let index = info.profiles.firstIndex(of: token), info.streams.indices.contains(index) else { throw ONVIFClientError.invalidResponse }
+                    let stream = info.streams[index]
+                    guard stream.host?.lowercased() == endpoint.host?.lowercased() else { throw ONVIFClientError.invalidEndpoint }
+                    var clean = URLComponents(url: stream, resolvingAgainstBaseURL: false)
+                    clean?.user = nil; clean?.password = nil
+                    guard let url = clean?.url else { throw ONVIFClientError.invalidEndpoint }
+                    let model = [info.information["Manufacturer"], info.information["Model"]].compactMap { $0 }.joined(separator: " ")
+                    _ = try await registry.add(name: model.isEmpty ? "Κάμερα" : model, device: endpoint, stream: url, login: StoredCameraCredentials(username: username, password: secret))
+                    box.set("<p>Η κάμερα αποθηκεύτηκε.</p>")
+                } catch { box.set("<p>Η προσθήκη απέτυχε.</p>") }
+                done.signal()
+            }
+            done.wait()
+            result = box.get()
         }
         if request.hasPrefix("POST /inspect HTTP/") {
             if let fields = CameraForm.decode(formBody),
@@ -121,7 +147,8 @@ enum Web {
                             if let bitrate = detail?.bitrate { specs.append("\(bitrate) kbps") }
                             if let audio = detail?.audioCodec { specs.append("Ήχος: " + audio) }
                             let title = detail?.name ?? profile
-                            return "<article><strong>" + escape(title) + "</strong><p>" + escape(profile) + "</p><p>" + escape(specs.isEmpty ? "Δεν δηλώθηκαν χαρακτηριστικά" : specs.joined(separator: " · ")) + "</p><p>" + escape(safe?.string ?? "RTSP") + "</p></article>"
+                            let addForm = "<form method=\"post\" action=\"/add\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"endpoint\" value=\"" + escape(endpoint.absoluteString) + "\"><input type=\"hidden\" name=\"profile\" value=\"" + escape(profile) + "\"><p><input name=\"username\" autocomplete=\"username\" placeholder=\"Χρήστης κάμερας\" required></p><p><input type=\"password\" name=\"password\" autocomplete=\"current-password\" placeholder=\"Κωδικός κάμερας\" required></p><button>Προσθήκη κάμερας</button></form>"
+                            return "<article><strong>" + escape(title) + "</strong><p>" + escape(profile) + "</p><p>" + escape(specs.isEmpty ? "Δεν δηλώθηκαν χαρακτηριστικά" : specs.joined(separator: " · ")) + "</p><p>" + escape(safe?.string ?? "RTSP") + "</p>" + addForm + "</article>"
                         }.joined()
                     } catch { return "<p>Αποτυχία επικοινωνίας ή πιστοποίησης ONVIF.</p>" }
                 }
