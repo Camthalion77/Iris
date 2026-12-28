@@ -27,6 +27,8 @@ public enum HAPVideoPipeline {
         let timestampBase = UInt32.random(in: UInt32.min...UInt32.max)
         var firstTimestamp: UInt32?
         var started = false
+        var report = RTCPSenderReport(ssrc: ssrc)
+        var lastReport = ProcessInfo.processInfo.systemUptime
         try stream.start()
         defer { stream.stop() }
         while !shouldStop() {
@@ -40,6 +42,12 @@ public enum HAPVideoPipeline {
             for packet in packetizer.packetize(units: nals, timestamp: timestamp) {
                 if shouldStop() { return }
                 try sender.sendRTP(packet)
+                report.record(payloadBytes: max(0, packet.count - 12), timestamp: timestamp)
+            }
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - lastReport >= 5 {
+                try sender.sendRTCP(report.compound(cname: "iris-\(ssrc)"))
+                lastReport = now
             }
         }
     }
