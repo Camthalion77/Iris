@@ -7,7 +7,7 @@ import Darwin
 
 public enum HAPTCPConnection {
     // Owns the accepted descriptor. One task per connection.
-    public static func run(socket fd: Int32, router: HAPPairingRouter) async {
+    public static func run(socket fd: Int32, router: HAPPairingRouter, accessory: HAPAccessory? = nil) async {
         defer { _ = close(fd) }
         var timeout = timeval(tv_sec: 15, tv_usec: 0)
         _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
@@ -28,9 +28,16 @@ public enum HAPTCPConnection {
                 try decoder.append(plain)
                 while let request = try decoder.next() {
                     if secure {
-                        // Until accessory routes are implemented, reject authenticated requests.
-                        let body = Data("{\"status\":-70409}".utf8)
-                        let response = Data("HTTP/1.1 404 Not Found\r\nContent-Type: application/hap+json\r\nContent-Length: \(body.count)\r\n\r\n".utf8) + body
+                        let body: Data
+                        let status: String
+                        if request.method == "GET", request.path == "/accessories", let accessory {
+                            body = try accessory.json()
+                            status = "200 OK"
+                        } else {
+                            body = Data("{\"status\":-70409}".utf8)
+                            status = "404 Not Found"
+                        }
+                        let response = Data("HTTP/1.1 \(status)\r\nContent-Type: application/hap+json\r\nContent-Length: \(body.count)\r\n\r\n".utf8) + body
                         guard sendAll(fd, try await router.encrypt(response)) else { return }
                     } else {
                         guard request.method == "POST", request.path == "/pair-setup" || request.path == "/pair-verify" else { return }
