@@ -121,6 +121,32 @@ enum Web {
             }
             result = done.wait(timeout: .now() + 40) == .success ? box.get() : "<p>Υπέρβαση χρόνου RTSP.</p>"
         }
+        if request.hasPrefix("POST /test-video HTTP/"), let fields, fields["csrf"] == csrf,
+           let raw = fields["id"], let id = UUID(uuidString: raw) {
+            let box = InspectionResult()
+            let done = DispatchSemaphore(value: 0)
+            Task.detached {
+                defer { done.signal() }
+                do {
+                    guard let camera = try await registry.list().first(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
+                    let login = try await registry.login(id: id)
+                    let stream = try RTSPVideoStream(endpoint: camera.streamEndpoint, credentials: login)
+                    defer { try? stream.stop() }
+                    try stream.start()
+                    let deadline = ProcessInfo.processInfo.systemUptime + 8
+                    var count = 0, bytes = 0, keys = 0
+                    while ProcessInfo.processInfo.systemUptime < deadline && count < 60 {
+                        if let unit = try stream.nextAccessUnit() {
+                            count += 1
+                            bytes += unit.annexB.count
+                            if unit.isKeyframe { keys += 1 }
+                        }
+                    }
+                    box.set("<h2>Δοκιμή λήψης H.264</h2><p>Μονάδες εικόνας: \(count) · Bytes: \(bytes) · Keyframes: \(keys)</p>" + (count > 0 ? "<p>Ελήφθησαν δεδομένα εικόνας.</p>" : "<p>Δεν ελήφθησαν ολοκληρωμένες μονάδες.</p>"))
+                } catch { box.set("<p>Η δοκιμή ζωντανής μετάδοσης απέτυχε.</p>") }
+            }
+            result = done.wait(timeout: .now() + 55) == .success ? box.get() : "<p>Υπέρβαση χρόνου δοκιμής.</p>"
+        }
         if request.hasPrefix("POST /remove HTTP/"), let fields, fields["csrf"] == csrf,
            let raw = fields["id"], let id = UUID(uuidString: raw) {
             let box = InspectionResult()
@@ -198,7 +224,7 @@ enum Web {
             do {
                 let cameras = try await registry.list()
                 saved.set(cameras.isEmpty ? "<p>Δεν υπάρχουν αποθηκευμένες κάμερες.</p>" : cameras.map { camera in
-                    "<article><strong>" + escape(camera.name) + "</strong><p>" + escape(camera.streamEndpoint.host ?? "") + "</p><form method=\"post\" action=\"/test-rtsp\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><button>Έλεγχος σύνδεσης RTSP</button></form><form method=\"post\" action=\"/remove\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><label><input type=\"checkbox\" required> Επιβεβαίωση διαγραφής</label> <button>Διαγραφή</button></form></article>"
+                    "<article><strong>" + escape(camera.name) + "</strong><p>" + escape(camera.streamEndpoint.host ?? "") + "</p><form method=\"post\" action=\"/test-rtsp\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><button>Έλεγχος σύνδεσης RTSP</button></form><form method=\"post\" action=\"/test-video\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><button>Δοκιμή ζωντανής μετάδοσης</button></form><form method=\"post\" action=\"/remove\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><label><input type=\"checkbox\" required> Επιβεβαίωση διαγραφής</label> <button>Διαγραφή</button></form></article>"
                 }.joined())
             } catch { saved.set("<p>Αδυναμία ανάγνωσης αποθηκευμένων καμερών.</p>") }
             ready.signal()
