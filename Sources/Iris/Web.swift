@@ -272,7 +272,11 @@ enum Web {
                     let pairing = try? await hap.pairingInfo(id: camera.id)
                     let disableForm = "<form method=\"post\" action=\"/disable-homekit\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><button>Απενεργοποίηση HomeKit</button></form>"
                     let homekitStatus = status.map { state in "<p>HomeKit: " + (state.failed ? "Σφάλμα" : state.ready ? "Σε λειτουργία" : "Εκκίνηση ή διακοπή") + "</p>" } ?? ""
-                    let pairingStatus = pairing.map { info in info.paired ? "<p>Έχει συζευχθεί.</p>" : "<p>Κωδικός σύζευξης: <strong>" + escape(info.code) + "</strong></p>" } ?? ""
+                    let pairingStatus = pairing.map { info in
+                        if info.paired { return "<p>Έχει συζευχθεί.</p>" }
+                        let qr = info.payload.flatMap { LocalQRCode.imageURI($0) }.map { "<p><img width=\"222\" height=\"222\" alt=\"QR σύζευξης HomeKit\" src=\"" + escape($0) + "\"></p>" } ?? ""
+                        return "<p>Κωδικός σύζευξης: <strong>" + escape(info.code) + "</strong></p>" + qr
+                    } ?? ""
                     articles.append("<article><strong>" + escape(title) + "</strong><p>" + escape(profile) + "</p><p>" + escape(specs.isEmpty ? "Δεν δηλώθηκαν χαρακτηριστικά" : specs.joined(separator: " · ")) + "</p><p>" + escape(safe?.string ?? "RTSP") + "</p>" + addForm + "</article>"
                         }.joined()
                     } catch { return "<p>Αποτυχία επικοινωνίας ή πιστοποίησης ONVIF.</p>" }
@@ -303,7 +307,7 @@ enum Web {
         <!doctype html><html lang="el"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Iris</title><style>body{font:17px system-ui;background:#142533;color:#eef6fa;max-width:760px;margin:60px auto;padding:24px}button{background:#35b8ad;color:#10242e;border:0;border-radius:10px;padding:14px;font:inherit;cursor:pointer}input{font:inherit;max-width:100%;padding:8px;border-radius:6px;border:1px solid #718491}article{border-top:1px solid #718491;margin-top:20px;padding-top:12px}section{background:#203747;padding:24px;border-radius:16px;overflow-wrap:anywhere}</style><h1>◉ Iris</h1><p>Κάθε συμβατή κάμερα στο HomeKit.</p><section><h2>Οι κάμερές μου</h2>\(cameraList)</section><section><h2>Αναζήτηση καμερών</h2><form method="post" action="/scan"><button>Αναζήτηση ONVIF</button></form>\(result)</section><p>Δοκιμαστική έκδοση — πειραματική υποστήριξη HomeKit. Μόνο για έμπιστο τοπικό δίκτυο.</p></html>
         """
         let body = Data(html.utf8)
-        let response = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.count)\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'\r\n\r\n".utf8) + body
+        let response = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.count)\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'\r\n\r\n".utf8) + body
         response.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }
             var offset = 0
