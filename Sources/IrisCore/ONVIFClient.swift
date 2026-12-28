@@ -7,17 +7,19 @@ public enum ONVIFClientError: Error {
 }
 public struct ONVIFClient: Sendable {
     public let endpoint: URL
-    public init(endpoint: URL) throws {
+    private let credentials: ONVIFCredentials?
+    public init(endpoint: URL, credentials: ONVIFCredentials? = nil) throws {
         guard let scheme = endpoint.scheme?.lowercased(), ["http", "https"].contains(scheme), endpoint.host != nil, endpoint.user == nil, endpoint.password == nil else {
             throw ONVIFClientError.invalidEndpoint
         }
         self.endpoint = endpoint
+        self.credentials = credentials
     }
     public func request(_ operation: ONVIFRequest) async throws -> Data {
         var request = URLRequest(url: endpoint, timeoutInterval: 8)
         request.httpMethod = "POST"
         request.setValue("application/soap+xml; charset=utf-8; action=\"\(operation.action)\"", forHTTPHeaderField: "Content-Type")
-        request.httpBody = operation.envelope()
+        request.httpBody = credentials?.authenticate(operation.envelope()) ?? operation.envelope()
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForResource = 10
         let session = URLSession(configuration: config)
