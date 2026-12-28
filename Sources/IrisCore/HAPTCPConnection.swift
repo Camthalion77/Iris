@@ -7,7 +7,7 @@ import Darwin
 
 public enum HAPTCPConnection {
     // Owns the accepted descriptor. One task per connection.
-    public static func run(socket fd: Int32, router: HAPPairingRouter, accessory: HAPAccessory? = nil) async {
+    public static func run(socket fd: Int32, router: HAPPairingRouter, accessory: HAPAccessory? = nil, camera: HAPCameraService? = nil, registry: HAPCameraSessionRegistry? = nil) async {
         defer { _ = close(fd) }
         var timeout = timeval(tv_sec: 15, tv_usec: 0)
         _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
@@ -31,14 +31,31 @@ public enum HAPTCPConnection {
                         let body: Data
                         let status: String
                         if request.method == "GET", request.path == "/accessories", let accessory {
-                            body = try accessory.json()
+                            body = try accessory.json(camera: camera)
                             status = "200 OK"
                         } else if request.method == "GET", request.path.hasPrefix("/characteristics?"), let accessory {
                             let result = try HAPCharacteristics.read(path: request.path, accessory: accessory)
                             body = result.body
                             status = result.status
                         } else if request.method == "PUT", request.path == "/characteristics", accessory != nil {
-                            let result = try await HAPCharacteristicWrite.handle(request.body) { _ in -70404 }
+                            let controller = await router.authenticatedController()
+                            let peer = ipv4(fd, peer: true)
+                            let local = ipv4(fd, peer: false)
+                            let result = try await HAPCharacteristicWrite.handle(request.body) { item in
+                                guard let registry, let controller, let peer, let local else { return -70404 }
+                                do {
+                                    switch try HAPCameraCommand.parse(item) {
+                                    case .setup(let endpoints):
+                                        guard case .string(let encoded)? = item.value, let data = Data(base64Encoded: encoded), endpoints.address == peer else { return -70410 }
+                                        _ = try await registry.setup(data, controller: controller, peer: peer, localAddress: local)
+                                    case .select(let selection):
+                                        try await registry.select(selection, controller: controller)
+                                    case .active: return -70404
+                                    }
+                                    return 0
+                                } catch HAPStreamStateError.busy { return -70403 }
+                                catch { return -70410 }
+                            }
                             body = result.body
                             status = result.status
                         } else {
@@ -60,6 +77,19 @@ public enum HAPTCPConnection {
                 }
             }
         } catch { return }
+    }
+    private static func ipv4(_ fd: Int32, peer: Bool) -> String? {
+        var address = sockaddr_in()
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let result = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                peer ? getpeername(fd, $0, &length) : getsockname(fd, $0, &length)
+            }
+        }
+        guard result == 0, address.sin_family == sa_family_t(AF_INET) else { return nil }
+        var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+        guard inet_ntop(AF_INET, &address.sin_addr, &buffer, socklen_t(buffer.count)) != nil else { return nil }
+        return String(cString: buffer)
     }
     private static func sendAll(_ fd: Int32, _ data: Data) -> Bool {
         data.withUnsafeBytes { bytes in
