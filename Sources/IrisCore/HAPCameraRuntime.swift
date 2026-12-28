@@ -28,7 +28,11 @@ public final class HAPCameraRuntime: @unchecked Sendable {
                         do {
                             let multicast = try MDNSMulticast(interface: ipv4)
                             lock.lock(); ready = true; lock.unlock()
-                            try multicast.serve(service: advertisement, hostname: hostname, ipv4: ipv4, shouldStop: { self.shouldStop() })
+                            try multicast.serve(service: advertisement, hostname: hostname, ipv4: ipv4, shouldStop: { self.shouldStop() }, refresh: {
+                                guard let data = try? Data(contentsOf: identity.pairingFile),
+                                      let controllers = try? JSONDecoder().decode([HomeKitController].self, from: data) else { return nil }
+                                return identity.advertisement(port: port, paired: !controllers.isEmpty)
+                            })
                         } catch { fail() }
                     }
                 }, shouldStop: { self.shouldStop() })
