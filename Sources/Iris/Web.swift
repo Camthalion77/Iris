@@ -24,7 +24,7 @@ enum Web {
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = UInt16(8787).bigEndian
-        let bindHost = ProcessInfo.processInfo.environment["IRIS_BIND_ADDRESS"] ?? "127.0.0.1"
+        let bindHost = ProcessInfo.processInfo.environment["IRIS_BIND_ADDRESS"] ?? "0.0.0.0"
         guard bindHost.withCString({ inet_pton(AF_INET, $0, &address.sin_addr) }) == 1 else {
             throw POSIXError(.EINVAL)
         }
