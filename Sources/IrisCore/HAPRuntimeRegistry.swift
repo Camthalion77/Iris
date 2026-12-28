@@ -10,7 +10,8 @@ public actor HAPRuntimeRegistry {
         self.directory = directory
         identities = HomeKitIdentityStore(directory: directory.appendingPathComponent("identities"))
     }
-    public func enable(camera: CameraConfiguration, credentials: StoredCameraCredentials?, ipv4: String, port: UInt16, modes: [HAPVideoMode], profile: UInt8, level: UInt8, audio: Data) async throws -> HomeKitIdentity {
+    public func enable(camera: CameraConfiguration, credentials: StoredCameraCredentials?, ipv4: String, port requestedPort: UInt16? = nil, modes: [HAPVideoMode], profile: UInt8, level: UInt8, audio: Data) async throws -> HomeKitIdentity {
+        guard let port = requestedPort ?? (UInt16(51826)...UInt16(51925)).first(where: { !ports.values.contains($0) }) else { throw HAPStreamStateError.busy }
         guard runtimes[camera.id] == nil, !pending.contains(camera.id), !ports.values.contains(port), port >= 1024,
               let video = HAPCameraCapabilities.video(modes: modes, profile: profile, level: level) else { throw HAPStreamStateError.busy }
         pending.insert(camera.id)
