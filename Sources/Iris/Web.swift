@@ -8,6 +8,10 @@ import IrisCore
 
 enum Web {
     static func run() throws {
+        guard let password = ProcessInfo.processInfo.environment["IRIS_ADMIN_PASSWORD"], password.utf8.count >= 16 else {
+            print("Iris: Ορίστε IRIS_ADMIN_PASSWORD με τουλάχιστον 16 χαρακτήρες.")
+            throw POSIXError(.EACCES)
+        }
         #if os(Linux)
         let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
         #else
@@ -30,20 +34,37 @@ enum Web {
         while true {
             let client = accept(fd, nil, nil)
             guard client >= 0 else { continue }
-            serve(client)
+            serve(client, password: password)
             _ = close(client)
         }
     }
     static func escape(_ value: String) -> String {
         value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
     }
-    static func serve(_ client: Int32) {
+    static func serve(_ client: Int32, password: String) {
         var timeout = timeval(tv_sec: 2, tv_usec: 0)
         _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         var bytes = [UInt8](repeating: 0, count: 8192)
         let count = bytes.withUnsafeMutableBytes { recv(client, $0.baseAddress, $0.count, 0) }
         guard count > 0 else { return }
         let request = String(decoding: bytes.prefix(count), as: UTF8.self)
+        let expected = Data(("iris:" + password).utf8).base64EncodedString()
+        let headers = request.components(separatedBy: "\r\n\r\n").first ?? ""
+        let authorized = headers.components(separatedBy: "\r\n").contains { line in
+            let parts = line.split(separator: ":", maxSplits: 1)
+            return parts.count == 2 && parts[0].lowercased() == "authorization" && parts[1].trimmingCharacters(in: .whitespaces) == "Basic " + expected
+        }
+        guard authorized else {
+            let response = Data("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Iris\", charset=\"UTF-8\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+            response.withUnsafeBytes { raw in
+                #if os(Linux)
+                _ = send(client, raw.baseAddress, raw.count, Int32(MSG_NOSIGNAL))
+                #else
+                _ = send(client, raw.baseAddress, raw.count, 0)
+                #endif
+            }
+            return
+        }
         let scan = request.hasPrefix("POST /scan HTTP/")
         var result = ""
         if scan {
