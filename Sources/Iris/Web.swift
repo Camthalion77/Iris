@@ -109,7 +109,11 @@ enum Web {
                     do {
                         let info = try await CameraInspection.inspect(endpoint: endpoint, credentials: credentials)
                         let model = [info.information["Manufacturer"], info.information["Model"]].compactMap { $0 }.joined(separator: " ")
-                        return "<h2>" + escape(model) + "</h2><p>Διαθέσιμα προφίλ: " + String(info.profiles.count) + "</p>" + info.profiles.map { "<p>" + escape($0) + "</p>" }.joined()
+                        return "<h2>" + escape(model) + "</h2><p>Διαθέσιμα προφίλ: " + String(info.profiles.count) + "</p>" + zip(info.profiles, info.streams).map { profile, stream in
+                            var safe = URLComponents(url: stream, resolvingAgainstBaseURL: false)
+                            safe?.user = nil; safe?.password = nil; safe?.query = nil; safe?.fragment = nil
+                            return "<article><strong>" + escape(profile) + "</strong><p>" + escape(safe?.string ?? "RTSP") + "</p></article>"
+                        }.joined()
                     } catch { return "<p>Αποτυχία επικοινωνίας ή πιστοποίησης ONVIF.</p>" }
                 }
                 let box = InspectionResult()
