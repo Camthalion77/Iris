@@ -1,0 +1,74 @@
+import Foundation
+#if os(Linux)
+import Glibc
+#else
+import Darwin
+#endif
+import IrisCore
+
+enum Web {
+    static func run() throws {
+        #if os(Linux)
+        let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+        #else
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        #endif
+        guard fd >= 0 else { throw POSIXError(.EIO) }
+        defer { _ = close(fd) }
+        var reuse: Int32 = 1
+        _ = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = UInt16(8787).bigEndian
+        let status = withUnsafePointer(to: &address) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard status == 0, listen(fd, 16) == 0 else { throw POSIXError(.EIO) }
+        print("Iris: θύρα 8787")
+        while true {
+            let client = accept(fd, nil, nil)
+            guard client >= 0 else { continue }
+            serve(client)
+            _ = close(client)
+        }
+    }
+    static func escape(_ value: String) -> String {
+        value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+    }
+    static func serve(_ client: Int32) {
+        var timeout = timeval(tv_sec: 2, tv_usec: 0)
+        _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var bytes = [UInt8](repeating: 0, count: 8192)
+        let count = bytes.withUnsafeMutableBytes { recv(client, $0.baseAddress, $0.count, 0) }
+        guard count > 0 else { return }
+        let request = String(decoding: bytes.prefix(count), as: UTF8.self)
+        let scan = request.hasPrefix("POST /scan HTTP/")
+        var result = ""
+        if scan {
+            do {
+                let cameras = try DiscoverySocket.scan(seconds: 5)
+                result = "<h2>Απαντήσεις: \(cameras.count)</h2>" + cameras.flatMap { $0.addresses }.map { "<p>" + escape($0.absoluteString) + "</p>" }.joined()
+            } catch { result = "<p>Η αναζήτηση απέτυχε.</p>" }
+        }
+        let html = """
+        <!doctype html><html lang="el"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Iris</title><style>body{font:17px system-ui;background:#142533;color:#eef6fa;max-width:760px;margin:60px auto;padding:24px}button{background:#35b8ad;color:#10242e;border:0;border-radius:10px;padding:14px;font:inherit;cursor:pointer}section{background:#203747;padding:24px;border-radius:16px;overflow-wrap:anywhere}</style><h1>◉ Iris</h1><p>Κάθε συμβατή κάμερα στο HomeKit.</p><section><h2>Αναζήτηση καμερών</h2><form method="post" action="/scan"><button>Αναζήτηση ONVIF</button></form>\(result)</section><p>Δοκιμαστική έκδοση — χωρίς σύνδεση HomeKit. Μόνο για έμπιστο τοπικό δίκτυο.</p></html>
+        """
+        let body = Data(html.utf8)
+        let response = Data("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.count)\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'\r\n\r\n".utf8) + body
+        response.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            var offset = 0
+            while offset < raw.count {
+                #if os(Linux)
+                let n = send(client, base.advanced(by: offset), raw.count - offset, Int32(MSG_NOSIGNAL))
+                #else
+                let n = send(client, base.advanced(by: offset), raw.count - offset, 0)
+                #endif
+                if n <= 0 { break }
+                offset += n
+            }
+        }
+    }
+}
