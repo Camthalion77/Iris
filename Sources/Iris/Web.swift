@@ -112,7 +112,15 @@ enum Web {
                         return "<h2>" + escape(model) + "</h2><p>Διαθέσιμα προφίλ: " + String(info.profiles.count) + "</p>" + zip(info.profiles, info.streams).map { profile, stream in
                             var safe = URLComponents(url: stream, resolvingAgainstBaseURL: false)
                             safe?.user = nil; safe?.password = nil; safe?.query = nil; safe?.fragment = nil
-                            return "<article><strong>" + escape(profile) + "</strong><p>" + escape(safe?.string ?? "RTSP") + "</p></article>"
+                            let detail = info.details.first { $0.token == profile }
+                            var specs: [String] = []
+                            if let w = detail?.width, let h = detail?.height { specs.append("\(w) × \(h)") }
+                            if let codec = detail?.codec { specs.append(codec) }
+                            if let fps = detail?.frameRate { specs.append("\(fps) FPS") }
+                            if let bitrate = detail?.bitrate { specs.append("\(bitrate) kbps") }
+                            if let audio = detail?.audioCodec { specs.append("Ήχος: " + audio) }
+                            let title = detail?.name ?? profile
+                            return "<article><strong>" + escape(title) + "</strong><p>" + escape(profile) + "</p><p>" + escape(specs.isEmpty ? "Δεν δηλώθηκαν χαρακτηριστικά" : specs.joined(separator: " · ")) + "</p><p>" + escape(safe?.string ?? "RTSP") + "</p></article>"
                         }.joined()
                     } catch { return "<p>Αποτυχία επικοινωνίας ή πιστοποίησης ONVIF.</p>" }
                 }
