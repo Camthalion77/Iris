@@ -5,7 +5,14 @@ services:
     container_name: iris
     network_mode: host
     restart: unless-stopped
+    environment:
+      IRIS_ADMIN_PASSWORD: ""
     x-casaos:
+      envs:
+        - container: IRIS_ADMIN_PASSWORD
+          description:
+            en_us: "Υποχρεωτικός μοναδικός κωδικός διαχειριστή (τουλάχιστον 16 χαρακτήρες)."
+            el_gr: "Υποχρεωτικός μοναδικός κωδικός διαχειριστή (τουλάχιστον 16 χαρακτήρες)."
       ports:
         - container: "8787"
           description:
