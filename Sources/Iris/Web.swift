@@ -268,16 +268,7 @@ enum Web {
                             if let audio = detail?.audioCodec { specs.append("Ήχος: " + audio) }
                             let title = detail?.name ?? profile
                             let addForm = "<form method=\"post\" action=\"/add\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"endpoint\" value=\"" + escape(endpoint.absoluteString) + "\"><input type=\"hidden\" name=\"profile\" value=\"" + escape(profile) + "\"><p><input name=\"username\" autocomplete=\"username\" placeholder=\"Χρήστης κάμερας\" required></p><p><input type=\"password\" name=\"password\" autocomplete=\"current-password\" placeholder=\"Κωδικός κάμερας\" required></p><button>Προσθήκη κάμερας</button></form>"
-                            let status = await hap.status(id: camera.id)
-                    let pairing = try? await hap.pairingInfo(id: camera.id)
-                    let disableForm = "<form method=\"post\" action=\"/disable-homekit\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><button>Απενεργοποίηση HomeKit</button></form>"
-                    let homekitStatus = status.map { state in "<p>HomeKit: " + (state.failed ? "Σφάλμα" : state.ready ? "Σε λειτουργία" : "Εκκίνηση ή διακοπή") + "</p>" } ?? ""
-                    let pairingStatus = pairing.map { info in
-                        if info.paired { return "<p>Έχει συζευχθεί.</p>" }
-                        let qr = info.payload.flatMap { LocalQRCode.imageURI($0) }.map { "<p><img width=\"222\" height=\"222\" alt=\"QR σύζευξης HomeKit\" src=\"" + escape($0) + "\"></p>" } ?? ""
-                        return "<p>Κωδικός σύζευξης: <strong>" + escape(info.code) + "</strong></p>" + qr
-                    } ?? ""
-                    articles.append("<article><strong>" + escape(title) + "</strong><p>" + escape(profile) + "</p><p>" + escape(specs.isEmpty ? "Δεν δηλώθηκαν χαρακτηριστικά" : specs.joined(separator: " · ")) + "</p><p>" + escape(safe?.string ?? "RTSP") + "</p>" + addForm + "</article>"
+                            return "<article><strong>" + escape(title) + "</strong><p>" + escape(profile) + "</p><p>" + escape(specs.isEmpty ? "Δεν δηλώθηκαν χαρακτηριστικά" : specs.joined(separator: " · ")) + "</p><p>" + escape(safe?.string ?? "RTSP") + "</p>" + addForm + "</article>"
                         }.joined()
                     } catch { return "<p>Αποτυχία επικοινωνίας ή πιστοποίησης ONVIF.</p>" }
                 }
@@ -296,7 +287,16 @@ enum Web {
                 var articles: [String] = []
                 for camera in cameras {
                     let homekitForm = "<form method=\"post\" action=\"/enable-homekit\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><h3>Πειραματική σύνδεση HomeKit</h3><p>Αυτόματη αναγνώριση παραμέτρων εικόνας μέσω ONVIF και RTSP. Πειραματική λειτουργία χωρίς ήχο.</p><button>Ενεργοποίηση HomeKit</button></form>"
-                    return "<article><strong>" + escape(camera.name) + "</strong><p>" + escape(camera.streamEndpoint.host ?? "") + "</p>" + homekitStatus + pairingStatus + (status == nil ? homekitForm : disableForm) + "<form method=\"post\" action=\"/test-rtsp\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><button>Έλεγχος σύνδεσης RTSP</button></form><form method=\"post\" action=\"/test-video\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><button>Δοκιμή ζωντανής μετάδοσης</button></form><form method=\"post\" action=\"/remove\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><label><input type=\"checkbox\" required> Επιβεβαίωση διαγραφής</label> <button>Διαγραφή</button></form></article>")
+                    let status = await hap.status(id: camera.id)
+                    let pairing = try? await hap.pairingInfo(id: camera.id)
+                    let disableForm = "<form method=\"post\" action=\"/disable-homekit\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><button>Απενεργοποίηση HomeKit</button></form>"
+                    let homekitStatus = status.map { state in "<p>HomeKit: " + (state.failed ? "Σφάλμα" : state.ready ? "Σε λειτουργία" : "Εκκίνηση ή διακοπή") + "</p>" } ?? ""
+                    let pairingStatus = pairing.map { info in
+                    if info.paired { return "<p>Έχει συζευχθεί.</p>" }
+                    let qr = info.payload.flatMap { LocalQRCode.imageURI($0) }.map { "<p><img width=\"222\" height=\"222\" alt=\"QR σύζευξης HomeKit\" src=\"" + escape($0) + "\"></p>" } ?? ""
+                    return "<p>Κωδικός σύζευξης: <strong>" + escape(info.code) + "</strong></p>" + qr
+                    } ?? ""
+                    articles.append("<article><strong>" + escape(camera.name) + "</strong><p>" + escape(camera.streamEndpoint.host ?? "") + "</p>" + homekitStatus + pairingStatus + (status == nil ? homekitForm : disableForm) + "<form method=\"post\" action=\"/test-rtsp\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><button>Έλεγχος σύνδεσης RTSP</button></form><form method=\"post\" action=\"/test-video\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><button>Δοκιμή ζωντανής μετάδοσης</button></form><form method=\"post\" action=\"/remove\"><input type=\"hidden\" name=\"csrf\" value=\"" + escape(csrf) + "\"><input type=\"hidden\" name=\"id\" value=\"" + camera.id.uuidString + "\"><label><input type=\"checkbox\" required> Επιβεβαίωση διαγραφής</label> <button>Διαγραφή</button></form></article>")
                 }
                 saved.set(articles.isEmpty ? "<p>Δεν υπάρχουν αποθηκευμένες κάμερες.</p>" : articles.joined())
             } catch { saved.set("<p>Αδυναμία ανάγνωσης αποθηκευμένων καμερών.</p>") }
