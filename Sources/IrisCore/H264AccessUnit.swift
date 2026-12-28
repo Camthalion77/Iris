@@ -21,7 +21,7 @@ public struct H264AccessUnitAssembler: Sendable {
     public mutating func consume(_ packet: RTPPacket) -> H264AccessUnit? {
         if source != packet.ssrc {
             decoder = H264Depacketizer()
-            parameters = H264ParameterSets()
+            if source != nil { parameters = H264ParameterSets() }
             expected = nil
             timestamp = nil
             source = packet.ssrc
