@@ -53,4 +53,37 @@ public final class MDNSMulticast {
         }
         guard count == packet.count else { throw MDNSSocketError.send }
     }
+
+    // Initial responder: multicast questions only, with bounded response rate.
+    public func serve(service: HAPAdvertisement, hostname: String, ipv4: String, shouldStop: () -> Bool) throws {
+        let packet = try MDNSPacket.announcement(service, hostname: hostname, ipv4: ipv4)
+        let goodbye = try MDNSPacket.announcement(service, hostname: hostname, ipv4: ipv4, goodbye: true)
+        try announce(packet)
+        defer { try? announce(goodbye) }
+        var lastSent = ProcessInfo.processInfo.systemUptime
+        var nextRefresh = lastSent + 60
+        var bytes = [UInt8](repeating: 0, count: 9000)
+        while !shouldStop() {
+            var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&descriptor, 1, 250)
+            if ready < 0 {
+                if errno == EINTR { continue }
+                throw MDNSSocketError.socket
+            }
+            if descriptor.revents & Int16(POLLERR | POLLHUP | POLLNVAL) != 0 { throw MDNSSocketError.socket }
+            var matched = false
+            if ready > 0 && descriptor.revents & Int16(POLLIN) != 0 {
+                let count = bytes.withUnsafeMutableBytes { recv(fd, $0.baseAddress, $0.count, Int32(MSG_DONTWAIT)) }
+                if count > 0, let questions = MDNSQuery.parse(Data(bytes.prefix(count))) {
+                    matched = questions.contains { !$0.unicastRequested && MDNSQuery.matches($0, service: service, hostname: hostname) }
+                }
+            }
+            let now = ProcessInfo.processInfo.systemUptime
+            if now >= nextRefresh || (matched && now - lastSent >= 1) {
+                try announce(packet)
+                lastSent = now
+                nextRefresh = now + 60
+            }
+        }
+    }
 }
