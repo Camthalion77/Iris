@@ -7,7 +7,7 @@ import Darwin
 
 public enum HAPListenerError: Error { case socket, bind, listen, address }
 public enum HAPTCPListener {
-    public static func run(address: String = "0.0.0.0", port: UInt16, setupCode: String, accessoryID: String, signingKey: URL, store: HomeKitPairingStore) throws {
+    public static func run(address: String = "0.0.0.0", port: UInt16, setupCode: String, accessoryID: String, signingKey: URL, store: HomeKitPairingStore, accessory: HAPAccessory? = nil) throws {
         #if os(Linux)
         let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
         #else
@@ -37,7 +37,7 @@ public enum HAPTCPListener {
             let router = HAPPairingRouter(setupCode: setupCode, accessoryID: accessoryID, signingKey: signingKey, store: store)
             Task.detached {
                 defer { slots.signal() }
-                await HAPTCPConnection.run(socket: client, router: router)
+                await HAPTCPConnection.run(socket: client, router: router, accessory: accessory)
             }
         }
     }
