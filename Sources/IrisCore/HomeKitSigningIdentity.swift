@@ -1,7 +1,7 @@
 import Foundation
 import Crypto
 
-public struct HomeKitSigningIdentity: Sendable {
+public struct HomeKitSigningIdentity {
     private let key: Curve25519.Signing.PrivateKey
     public var publicKey: Data { key.publicKey.rawRepresentation }
     public init() { key = Curve25519.Signing.PrivateKey() }
