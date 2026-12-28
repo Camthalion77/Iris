@@ -11,7 +11,7 @@ public struct HAPAccessory: Sendable {
         self.model = model
         self.serial = serial
     }
-    public func json() throws -> Data {
+    public func json(camera: HAPCameraService? = nil) throws -> Data {
         func characteristic(_ iid: Int, _ type: String, _ format: String, _ permissions: [String], _ value: Any? = nil) -> [String: Any] {
             var result: [String: Any] = ["iid": iid, "type": type, "format": format, "perms": permissions]
             if let value { result["value"] = value }
@@ -32,6 +32,8 @@ public struct HAPAccessory: Sendable {
                 characteristic(9, "37", "string", ["pr"], "1.1")
             ]
         ]
-        return try JSONSerialization.data(withJSONObject: ["accessories": [["aid": 1, "services": [information, protocolInformation]]]], options: [.sortedKeys])
+        var services = [information, protocolInformation]
+        if let camera { services.append(camera.json()) }
+        return try JSONSerialization.data(withJSONObject: ["accessories": [["aid": 1, "services": services]]], options: [.sortedKeys])
     }
 }
