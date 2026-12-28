@@ -34,7 +34,10 @@ public enum HAPTCPConnection {
                             body = try accessory.json(camera: camera)
                             status = "200 OK"
                         } else if request.method == "GET", request.path.hasPrefix("/characteristics?"), let accessory {
-                            let result = try HAPCharacteristics.read(path: request.path, accessory: accessory)
+                            let controller = await router.authenticatedController()
+                            var endpoints: Data?
+                            if let controller, let registry { endpoints = await registry.response(controller: controller) }
+                            let result = try HAPCharacteristics.read(path: request.path, accessory: accessory, camera: camera, endpointResponse: endpoints)
                             body = result.body
                             status = result.status
                         } else if request.method == "PUT", request.path == "/characteristics", accessory != nil {
