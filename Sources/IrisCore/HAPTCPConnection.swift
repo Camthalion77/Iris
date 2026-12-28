@@ -28,6 +28,7 @@ public enum HAPTCPConnection {
                 try decoder.append(plain)
                 while let request = try decoder.next() {
                     if secure {
+                        print("Iris HAP: \(request.method) \(request.path.split(separator: "?").first ?? "")")
                         let body: Data
                         let status: String
                         if request.method == "GET", request.path == "/accessories", let accessory {
@@ -46,6 +47,7 @@ public enum HAPTCPConnection {
                             let local = ipv4(fd, peer: false)
                             let result = try await HAPCharacteristicWrite.handle(request.body) { item in
                                 guard let registry, let controller, let peer, let local else { return -70404 }
+                                print("Iris HAP: write iid=\(item.iid)")
                                 do {
                                     switch try HAPCameraCommand.parse(item) {
                                     case .setup(let endpoints):
@@ -55,9 +57,10 @@ public enum HAPTCPConnection {
                                         try await registry.select(selection, controller: controller)
                                     case .active: return -70404
                                     }
+                                    print("Iris HAP: write accepted iid=\(item.iid)")
                                     return 0
-                                } catch HAPStreamStateError.busy { return -70403 }
-                                catch { return -70410 }
+                                } catch HAPStreamStateError.busy { print("Iris HAP: stream busy"); return -70403 }
+                                catch { print("Iris HAP: write rejected iid=\(item.iid), error=\(type(of: error))"); return -70410 }
                             }
                             body = result.body
                             status = result.status
@@ -79,7 +82,7 @@ public enum HAPTCPConnection {
                     }
                 }
             }
-        } catch { return }
+        } catch { print("Iris HAP: connection error \(type(of: error))"); return }
     }
     private static func ipv4(_ fd: Int32, peer: Bool) -> String? {
         var address = sockaddr_in()
