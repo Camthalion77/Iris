@@ -12,7 +12,8 @@ public enum RTSPConnectionError: Error {
 // Use from a single task or thread; requests are serialized.
 public final class RTSPConnection {
     private var fd: Int32 = -1
-    private var buffer = Data()
+    private var decoder = RTSPWireDecoder()
+    private var pending: [RTSPInterleavedFrame] = []
     public init(endpoint: URL) throws {
         guard endpoint.scheme?.lowercased() == "rtsp", let host = endpoint.host,
               (1...65535).contains(endpoint.port ?? 554) else { throw RTSPError.invalidEndpoint }
@@ -57,6 +58,24 @@ public final class RTSPConnection {
         }
         guard fd >= 0 else { throw RTSPConnectionError.connection }
     }
+    public func nextFrame() throws -> RTSPInterleavedFrame {
+        guard fd >= 0 else { throw RTSPConnectionError.closed }
+        if !pending.isEmpty { return pending.removeFirst() }
+        var bytes = [UInt8](repeating: 0, count: 8192)
+        let deadline = ProcessInfo.processInfo.systemUptime + 15
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            if let message = try decoder.next() {
+                switch message {
+                case .interleaved(let frame): return frame
+                case .response: throw RTSPConnectionError.sequence
+                }
+            }
+            let n = bytes.withUnsafeMutableBytes { recv(fd, $0.baseAddress, $0.count, 0) }
+            guard n > 0 else { throw RTSPConnectionError.transport }
+            try decoder.append(Data(bytes.prefix(n)))
+        }
+        throw RTSPConnectionError.transport
+    }
     deinit { if fd >= 0 { _ = close(fd) } }
     public func exchange(_ request: RTSPRequest, authorization: String? = nil) throws -> RTSPResponse {
         guard fd >= 0 else { throw RTSPConnectionError.closed }
@@ -77,14 +96,19 @@ public final class RTSPConnection {
             var bytes = [UInt8](repeating: 0, count: 8192)
             let deadline = ProcessInfo.processInfo.systemUptime + 15
             while ProcessInfo.processInfo.systemUptime < deadline {
-                if let parsed = try RTSPResponse.parse(buffer) {
-                    buffer.removeFirst(parsed.consumed)
-                    guard parsed.response.sequence == request.sequence else { throw RTSPConnectionError.sequence }
-                    return parsed.response
+                while let message = try decoder.next() {
+                    switch message {
+                    case .response(let response):
+                        guard response.sequence == request.sequence else { throw RTSPConnectionError.sequence }
+                        return response
+                    case .interleaved(let frame):
+                        guard pending.count < 128 else { throw RTSPConnectionError.transport }
+                        pending.append(frame)
+                    }
                 }
                 let n = bytes.withUnsafeMutableBytes { recv(fd, $0.baseAddress, $0.count, 0) }
                 guard n > 0 else { throw RTSPConnectionError.transport }
-                buffer.append(contentsOf: bytes.prefix(n))
+                try decoder.append(Data(bytes.prefix(n)))
             }
             throw RTSPConnectionError.transport
         } catch {
