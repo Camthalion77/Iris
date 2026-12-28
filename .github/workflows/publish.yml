@@ -15,7 +15,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - run: apt-get update && apt-get install -y --no-install-recommends libsrtp2-dev
+      - run: apt-get update && apt-get install -y --no-install-recommends libsrtp2-dev libssl-dev
       - run: swift test
   publish:
     needs: test
