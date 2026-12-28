@@ -37,6 +37,10 @@ public enum HAPTCPConnection {
                             let result = try HAPCharacteristics.read(path: request.path, accessory: accessory)
                             body = result.body
                             status = result.status
+                        } else if request.method == "PUT", request.path == "/characteristics", accessory != nil {
+                            let result = try await HAPCharacteristicWrite.handle(request.body) { _ in -70404 }
+                            body = result.body
+                            status = result.status
                         } else {
                             body = Data("{\"status\":-70409}".utf8)
                             status = "404 Not Found"
