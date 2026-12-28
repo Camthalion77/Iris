@@ -1,0 +1,25 @@
+name: iris
+services:
+  iris:
+    image: ghcr.io/camthalion77/iris:dev
+    container_name: iris
+    network_mode: host
+    restart: unless-stopped
+    x-casaos:
+      ports:
+        - container: "8787"
+          description:
+            en_us: Iris Web UI
+x-casaos:
+  architectures:
+    - amd64
+  main: iris
+  title:
+    en_us: Iris
+  description:
+    en_us: Κάθε συμβατή κάμερα στο HomeKit. Δοκιμή αναζήτησης ONVIF.
+  icon: https://raw.githubusercontent.com/Camthalion77/Iris/main/assets/icon.svg
+  category: Utilities
+  port_map: "8787"
+  scheme: http
+  index: /
