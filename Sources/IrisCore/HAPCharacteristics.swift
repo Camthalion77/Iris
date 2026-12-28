@@ -1,7 +1,7 @@
 import Foundation
 
 public enum HAPCharacteristics {
-    public static func read(path: String, accessory: HAPAccessory) throws -> (status: String, body: Data) {
+    public static func read(path: String, accessory: HAPAccessory, camera: HAPCameraService? = nil, endpointResponse: Data? = nil) throws -> (status: String, body: Data) {
         guard let components = URLComponents(string: path),
               components.path == "/characteristics",
               let query = components.queryItems,
@@ -9,7 +9,7 @@ public enum HAPCharacteristics {
               let ids = query.first(where: { $0.name == "id" })?.value else { throw HAPHTTPError.malformed }
         let requested = ids.split(separator: ",", omittingEmptySubsequences: false)
         guard (1...64).contains(requested.count) else { throw HAPHTTPError.malformed }
-        let root = try JSONSerialization.jsonObject(with: accessory.json()) as? [String: Any]
+        let root = try JSONSerialization.jsonObject(with: accessory.json(camera: camera)) as? [String: Any]
         let accessories = root?["accessories"] as? [[String: Any]] ?? []
         var result: [[String: Any]] = []
         var failed = false
@@ -22,7 +22,7 @@ public enum HAPCharacteristics {
             if let characteristic {
                 let perms = characteristic["perms"] as? [String] ?? []
                 if perms.contains("pr"), let value = characteristic["value"] {
-                    item["value"] = value
+                    item["value"] = iid == HAPCameraService.endpointsIID && aid == 1 ? (endpointResponse ?? Data()).base64EncodedString() : value
                     if query.contains(where: { $0.name == "type" && $0.value == "1" }) { item["type"] = characteristic["type"] }
                     if query.contains(where: { $0.name == "perms" && $0.value == "1" }) { item["perms"] = perms }
                     if query.contains(where: { $0.name == "meta" && $0.value == "1" }) { item["format"] = characteristic["format"] }
