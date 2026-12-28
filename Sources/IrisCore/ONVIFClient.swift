@@ -16,10 +16,13 @@ public struct ONVIFClient: Sendable {
         self.credentials = credentials
     }
     public func request(_ operation: ONVIFRequest) async throws -> Data {
+        return try await send(operation.envelope(), action: operation.action)
+    }
+    public func send(_ envelope: Data, action: String) async throws -> Data {
         var request = URLRequest(url: endpoint, timeoutInterval: 8)
         request.httpMethod = "POST"
-        request.setValue("application/soap+xml; charset=utf-8; action=\"\(operation.action)\"", forHTTPHeaderField: "Content-Type")
-        request.httpBody = credentials?.authenticate(operation.envelope()) ?? operation.envelope()
+        request.setValue("application/soap+xml; charset=utf-8; action=\"\(action)\"", forHTTPHeaderField: "Content-Type")
+        request.httpBody = credentials?.authenticate(envelope) ?? envelope
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForResource = 10
         let session = URLSession(configuration: config)
