@@ -7,7 +7,7 @@ import Darwin
 
 public enum HAPListenerError: Error { case socket, bind, listen, address }
 public enum HAPTCPListener {
-    public static func run(address: String = "0.0.0.0", port: UInt16, setupCode: String, accessoryID: String, signingKey: URL, store: HomeKitPairingStore, accessory: HAPAccessory? = nil, camera: HAPCameraService? = nil, registry: HAPCameraSessionRegistry? = nil) throws {
+    public static func run(address: String = "0.0.0.0", port: UInt16, setupCode: String, accessoryID: String, signingKey: URL, store: HomeKitPairingStore, accessory: HAPAccessory? = nil, camera: HAPCameraService? = nil, registry: HAPCameraSessionRegistry? = nil, onReady: () -> Void = {}, shouldStop: () -> Bool = { false }) throws {
         #if os(Linux)
         let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
         #else
@@ -27,7 +27,16 @@ public enum HAPTCPListener {
         guard bound == 0 else { throw HAPListenerError.bind }
         guard listen(fd, 16) == 0 else { throw HAPListenerError.listen }
         let slots = DispatchSemaphore(value: 16)
-        while true {
+        onReady()
+        while !shouldStop() {
+            var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&descriptor, 1, 250)
+            if ready < 0 {
+                if errno == EINTR { continue }
+                throw HAPListenerError.socket
+            }
+            if descriptor.revents & Int16(POLLERR | POLLHUP | POLLNVAL) != 0 { throw HAPListenerError.socket }
+            guard ready > 0, descriptor.revents & Int16(POLLIN) != 0 else { continue }
             let client = accept(fd, nil, nil)
             if client < 0 {
                 if errno == EINTR { continue }
