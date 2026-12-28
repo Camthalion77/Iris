@@ -1,7 +1,7 @@
 import Foundation
 import Crypto
 
-public struct HomeKitEphemeralKey: Sendable {
+public struct HomeKitEphemeralKey {
     private let key = Curve25519.KeyAgreement.PrivateKey()
     public init() {}
     public var publicKey: Data { key.publicKey.rawRepresentation }
