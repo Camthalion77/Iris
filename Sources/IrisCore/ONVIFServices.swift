@@ -49,6 +49,7 @@ private final class ServiceParser: NSObject, XMLParserDelegate {
 public struct CameraInspection: Sendable {
     public let information: [String: String]
     public let profiles: [String]
+    public let details: [MediaProfile]
     public let streams: [URL]
     public static func inspect(endpoint: URL, credentials: ONVIFCredentials) async throws -> CameraInspection {
         let client = try ONVIFClient(endpoint: endpoint, credentials: credentials)
@@ -56,11 +57,12 @@ public struct CameraInspection: Sendable {
         let services = try await client.request(.services)
         guard let media = ONVIFServices.mediaEndpoint(from: services, device: endpoint) else { throw ONVIFClientError.invalidResponse }
         let mediaClient = try MediaClient(endpoint: media, credentials: credentials)
-        let profiles = try await mediaClient.profiles()
+        let details = try await mediaClient.profileDetails()
+        let profiles = details.map { $0.token }
         var streams: [URL] = []
         for profile in profiles.prefix(16) {
             streams.append(try await mediaClient.streamURI(profileToken: profile))
         }
-        return CameraInspection(information: information, profiles: Array(profiles.prefix(16)), streams: streams)
+        return CameraInspection(information: information, profiles: Array(profiles.prefix(16)), details: Array(details.prefix(16)), streams: streams)
     }
 }
