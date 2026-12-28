@@ -55,9 +55,10 @@ public final class MDNSMulticast {
     }
 
     // Initial responder: multicast questions only, with bounded response rate.
-    public func serve(service: HAPAdvertisement, hostname: String, ipv4: String, shouldStop: () -> Bool) throws {
-        let packet = try MDNSPacket.announcement(service, hostname: hostname, ipv4: ipv4)
-        let goodbye = try MDNSPacket.announcement(service, hostname: hostname, ipv4: ipv4, goodbye: true)
+    public func serve(service: HAPAdvertisement, hostname: String, ipv4: String, shouldStop: () -> Bool, refresh: (() -> HAPAdvertisement?)? = nil) throws {
+        var current = service
+        var packet = try MDNSPacket.announcement(current, hostname: hostname, ipv4: ipv4)
+        var goodbye = try MDNSPacket.announcement(current, hostname: hostname, ipv4: ipv4, goodbye: true)
         try announce(packet)
         defer { try? announce(goodbye) }
         var lastSent = ProcessInfo.processInfo.systemUptime
@@ -79,6 +80,14 @@ public final class MDNSMulticast {
                 }
             }
             let now = ProcessInfo.processInfo.systemUptime
+            if let updated = refresh?(), updated.records != current.records {
+                current = updated
+                packet = try MDNSPacket.announcement(current, hostname: hostname, ipv4: ipv4)
+                goodbye = try MDNSPacket.announcement(current, hostname: hostname, ipv4: ipv4, goodbye: true)
+                try announce(packet)
+                lastSent = now
+                nextRefresh = now + 60
+            }
             if now >= nextRefresh || (matched && now - lastSent >= 1) {
                 try announce(packet)
                 lastSent = now
